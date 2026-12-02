@@ -1,0 +1,47 @@
+WORKBUDDY BRIDGE HOWTO
+
+1. WHAT THIS IS
+An OpenAI compatible bridge in front of the workbuddy web accounts. It exposes chat completions, a small admin panel for api keys, oauth account login, proxy rotation, failover between accounts, and automatic token keepalive.
+
+2. REQUIREMENTS
+Rust stable with cargo. Python 3.8 or newer on the PATH. The bridge creates a local virtual environment by itself and installs the curl cffi helper on first start, including when a proxy is configured in proxy.txt. Internet access is required for the first build because cargo downloads the crates.
+
+3. DATA FILES
+config.json holds the bridge settings, the admin key, and the api key ledger is kept in keys.json next to the binary.
+proxy.txt is optional. One proxy per line in the form http://user:pass@host:port. An empty or missing file means a direct connection.
+cookies is the legacy folder for manual cookie accounts. One json file per account. It is optional now because oauth accounts live in the auths folder and both sources are merged into one pool.
+auths holds one json file per oauth account and the temporary login state. Create the folder if it does not exist, the bridge recreates it anyway.
+
+4. BUILD AND RUN
+./run.sh build downloads crates on the first run and compiles the release binary.
+./run.sh run starts the bridge in the foreground. Stop it with Ctrl C and the log prints Script stopped by user.
+./run.sh bg starts the bridge in the background and ./run.sh stop ends it.
+./run.sh screen runs it inside a screen session.
+./run.sh probe prints the loaded accounts and the listen address without serving traffic.
+
+5. API KEYS AND ADMIN PANEL
+The web panel lives on /admin. Log in with the admin key from config.json, it is sent as the X Admin Key header and stays in the tab session only. Inside the panel you can create keys with token quotas, request limits, rate limits and reset periods, top up, revoke, reset counters and delete them. Keys are stored in keys.json and survive a restart.
+
+6. OAUTH ACCOUNTS
+Open /admin and go to the Accounts tab. Press Start to create a login link, open the link in any browser where the workbuddy account is already logged in, and the panel polls and saves the token by itself. One link serves one account, repeat the flow for every account and restart the bridge afterwards so the new accounts join the pool. Cancel removes the pending login state on the server. The Loaded accounts card lists every account in the pool with its source and remaining token lifetime. The command line way still works with ./run.sh login and ./run.sh login-poll.
+
+7. PROXY
+proxy.txt lines are used per account. Sticky mode keeps one proxy per account for the whole runtime. Set round_robin_proxy to true in config.json to rotate to the next proxy on every turn. Proxies are masked in all logs.
+
+8. TOOLS FOR THE AI AGENT
+When a chat request carries tools, the bridge forwards the full OpenAI body including messages, tool results and tool definitions to the workbuddy chat api, so the calling agent receives native tool_calls in the OpenAI format and can send back role tool messages in the next request. Streaming and non streaming both work. Requests without tools go through the acp web agent path as before.
+
+9. FAILOVER AND COOLDOWN
+If the chosen account refuses a turn with 429, 401 or 403, the bridge immediately tries the next account inside the same request. The refused account enters a 300 second cooldown. When every account is refused the request fails with the last error.
+
+10. END OF TURN
+A turn is closed by a stopReason event, by the conversation status polled every three seconds until completed, failed, error or deleted, or by a ten minute total budget. Long upstream thinking never cuts a turn in the middle.
+
+11. KEEPALIVE
+Every thirty minutes the bridge refreshes the oauth tokens that are close to expiry so idle accounts never die.
+
+12. CONFIG.JSON
+port is the listen port. rotation keeps the account rotation mode. delete_session controls whether the acp conversation is removed after each turn. session_reuse keeps one conversation per api key when true and always wins over delete_session. round_robin_proxy toggles the proxy rotation.
+
+13. QUICK START
+cp config.json if needed, put a proxy in proxy.txt, run ./run.sh login and approve it in the browser, run ./run.sh login-poll, then ./run.sh run. Create an api key in /admin and point any OpenAI client at http://host:port/v1 with that key.
