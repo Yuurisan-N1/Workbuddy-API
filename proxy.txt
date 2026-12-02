@@ -1,0 +1,2 @@
+# One proxy per line: http://user:pass@host:port
+# Leave empty for direct connection.
