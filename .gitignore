@@ -1,0 +1,7 @@
+/target
+keys.json
+cookies/*.json
+!cookies/.gitkeep
+*.log
+data.txt
+.venv/
