@@ -25,20 +25,35 @@ fn bearer(token: &str) -> String {
     }
 }
 
+fn rpc_headers(token: &str, user_id: &str) -> Vec<(&'static str, String)> {
+    let mut headers = vec![
+        ("x-bridge-bare", String::from("1")),
+        (
+            "user-agent",
+            String::from("WorkBuddy/5.9.4 workbuddy-ai/5.9.4 CLI/2.165.0"),
+        ),
+        (
+            "accept",
+            String::from("application/json, text/plain, */*"),
+        ),
+        ("x-product", String::from("SaaS")),
+        ("x-request-id", crate::wb::conv::uuid_v4()),
+        ("x-domain", String::from("www.workbuddy.ai")),
+        ("authorization", bearer(token)),
+    ];
+    if !user_id.is_empty() {
+        headers.push(("x-user-id", user_id.to_string()));
+    }
+    headers
+}
+
 pub fn build_body(prompt: &str, model: &str) -> serde_json::Value {
     json!({
         "prompt": prompt,
         "model": model,
-        "conversationOrigin": "agents",
-        "addonSelection": {
-            "version": 1,
-            "welcomeMode": "working",
-            "interactionMode": "craft"
-        },
+        "conversationOrigin": "workbuddy-app",
         "plugins": [
-            {"name": "welcomemode-work", "marketplace": "workbuddy-builtin"},
-            {"name": "interactionmode-craft", "marketplace": "workbuddy-builtin"},
-            {"name": "prompt-common", "marketplace": "workbuddy-builtin"}
+            {"name": "weixinpay", "marketplace": "codebuddy-builtin"}
         ],
         "extraInfo": {
             "clientCreateRequestId": format!("cloud-create-{}", uuid_v4()),
@@ -72,13 +87,11 @@ pub async fn resolve_uid(transport: &Transport, cookie: &str, token: &str) -> Ap
         .request(
             "POST",
             "https://www.workbuddy.ai/console/as/conversations/",
-            &[
-                ("cookie", cookie.to_string()),
-                ("authorization", bearer(token)),
-                ("content-type", String::from("application/json")),
-                ("origin", String::from("https://www.workbuddy.ai")),
-                ("referer", String::from("https://www.workbuddy.ai/app")),
-            ],
+            &{
+                let mut headers = rpc_headers(token, "");
+                headers.push(("content-type", String::from("application/json")));
+                headers
+            },
             Some(&body.to_string()),
             60,
         )
@@ -112,25 +125,20 @@ pub async fn resolve_uid(transport: &Transport, cookie: &str, token: &str) -> Ap
 
 pub async fn create(
     transport: &Transport,
-    cookie: &str,
+    _cookie: &str,
     token: &str,
     user_id: &str,
     prompt: &str,
     model: &str,
 ) -> AppResult<Conversation> {
+    let mut headers = rpc_headers(token, user_id);
+    headers.push(("content-type", String::from("application/json")));
     let body = build_body(prompt, model).to_string();
     let response = transport
         .request(
             "POST",
             "https://www.workbuddy.ai/console/as/conversations/",
-            &[
-                ("cookie", cookie.to_string()),
-                ("authorization", bearer(token)),
-                ("x-user-id", user_id.to_string()),
-                ("content-type", String::from("application/json")),
-                ("origin", String::from("https://www.workbuddy.ai")),
-                ("referer", String::from("https://www.workbuddy.ai/app")),
-            ],
+            &headers,
             Some(&body),
             120,
         )
@@ -154,7 +162,7 @@ pub async fn create(
 
 pub async fn status(
     transport: &Transport,
-    cookie: &str,
+    _cookie: &str,
     token: &str,
     user_id: &str,
     session_id: &str,
@@ -163,19 +171,7 @@ pub async fn status(
         .request(
             "GET",
             &format!("https://www.workbuddy.ai/console/as/conversations/{}", session_id),
-            &[
-                ("cookie", cookie.to_string()),
-                ("authorization", bearer(token)),
-                ("x-user-id", user_id.to_string()),
-                ("accept", String::from("*/*")),
-                ("accept-language", String::from("en-US,en;q=0.9")),
-                ("origin", String::from("https://www.workbuddy.ai")),
-                ("referer", String::from("https://www.workbuddy.ai/app")),
-                ("user-agent", String::from("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")),
-                ("sec-fetch-dest", String::from("empty")),
-                ("sec-fetch-mode", String::from("cors")),
-                ("sec-fetch-site", String::from("same-origin")),
-            ],
+            &rpc_headers(token, user_id),
             None,
             30,
         )
