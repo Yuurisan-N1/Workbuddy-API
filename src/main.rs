@@ -298,13 +298,49 @@ async fn run_server() {
 
     let mut accounts = accounts;
     for account in &mut accounts {
-        match crate::wb::conv::resolve_uid(&transport, &account.cookie, &account.access_token).await {
-            Ok(uid) => {
+        let mut resolved = None;
+        if !account.uid.is_empty() {
+            lg(&format!(
+                "Account {} keeps the stored identity without a network lookup",
+                account.masked()
+            ));
+            continue;
+        }
+        for attempt in 1..=3 {
+            match crate::wb::conv::resolve_uid(&transport, &account.cookie, &account.access_token).await {
+                Ok(uid) => {
+                    resolved = Some(uid);
+                    break;
+                }
+                Err(err) => {
+                    lr(&format!(
+                        "Account {} lookup attempt {} of 3 failed: {}",
+                        account.masked(),
+                        attempt,
+                        err
+                    ));
+                    if attempt < 3 {
+                        let wait = attempt * 15;
+                        lg(&format!(
+                            "Account {} lookup waits {} seconds before the next attempt",
+                            account.masked(),
+                            wait
+                        ));
+                        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                    }
+                }
+            }
+        }
+        match resolved {
+            Some(uid) => {
                 account.uid = uid;
                 lg(&format!("Account {} is ready", account.masked()));
             }
-            Err(err) => {
-                lr(&format!("Account {} is skipped: {}", account.masked(), err));
+            None => {
+                lr(&format!(
+                    "Account {} keeps the stored identity after the lookup could not be completed",
+                    account.masked()
+                ));
             }
         }
     }
@@ -313,7 +349,7 @@ async fn run_server() {
         .filter(|account| !account.uid.is_empty())
         .collect();
     if accounts.is_empty() {
-        lr("No usable cookie account could be resolved");
+        lr("No usable account was found in the data files");
         std::process::exit(1);
     }
 
