@@ -181,14 +181,14 @@ pub fn parse_count(raw: &str) -> AppResult<u64> {
 
 pub fn new_secret() -> String {
     use rand::RngCore;
-    let mut bytes = [0u8; 18];
+    let mut bytes = [0u8; 48];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
-    let alphabet: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-    let mut out = String::with_capacity(18);
+    let alphabet: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let mut out = String::with_capacity(48);
     for byte in bytes {
         out.push(alphabet[(byte as usize) % alphabet.len()] as char);
     }
-    format!("wb_{}", out)
+    format!("sk-{}", out)
 }
 
 pub fn mask(secret: &str) -> String {
@@ -219,14 +219,14 @@ mod tests {
     #[test]
     fn a_new_secret_has_a_prefix() {
         let secret = new_secret();
-        assert!(secret.starts_with("wb_"));
-        assert!(secret.len() > 18);
+        assert!(secret.starts_with("sk-"));
+        assert!(secret.len() > 40);
     }
 
     #[test]
     fn a_secret_is_masked_at_edges() {
-        let masked = mask("wb_abcdefghijklmnopqrstuvwxyz012345");
-        assert!(masked.starts_with("wb_abcd"));
+        let masked = mask("sk-abcdefghijklmnopqrstuvwxyz012345");
+        assert!(masked.starts_with("sk-abcd"));
         assert!(masked.contains("**"));
     }
 }
