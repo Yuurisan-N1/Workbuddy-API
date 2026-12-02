@@ -1,0 +1,54 @@
+
+
+.rows.fresh .row {
+  animation: row-in var(--dur-3) var(--ease) both;
+}
+.rows.fresh .row:nth-child(1) { animation-delay: 0ms; }
+.rows.fresh .row:nth-child(2) { animation-delay: 28ms; }
+.rows.fresh .row:nth-child(3) { animation-delay: 56ms; }
+.rows.fresh .row:nth-child(4) { animation-delay: 84ms; }
+.rows.fresh .row:nth-child(5) { animation-delay: 112ms; }
+.rows.fresh .row:nth-child(n + 6) { animation-delay: 140ms; }
+
+@keyframes row-in {
+  from { transform: translateY(6px); }
+  to { transform: none; }
+}
+
+.spin { animation: spin 900ms linear infinite; }
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.bump { animation: bump var(--dur-2) var(--ease); }
+
+@keyframes bump {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.055); }
+  100% { transform: scale(1); }
+}
+
+.lift {
+  transition:
+    transform var(--dur-2) var(--ease),
+    border-color var(--dur-2) var(--ease);
+}
+@media (hover: hover) {
+  .lift:hover {
+    transform: translateY(-1px);
+    border-color: var(--hairline-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .rows.fresh .row { animation: none; }
+}
