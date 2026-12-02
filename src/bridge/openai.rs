@@ -28,6 +28,32 @@ pub struct ChatRequest {
     pub max_tokens: Option<serde_json::Value>,
 }
 
+pub fn clean_note(text: &str) -> String {
+    let mut out = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || ch == ' ' || ch == '.' || ch == ',' || ch == ':' {
+            out.push(ch);
+        } else {
+            out.push(' ');
+        }
+    }
+    let mut compact = String::new();
+    let mut last_space = false;
+    for ch in out.chars() {
+        if ch == ' ' {
+            if !last_space {
+                compact.push(' ');
+            }
+            last_space = true;
+        } else {
+            compact.push(ch);
+            last_space = false;
+        }
+    }
+    let trimmed = compact.trim();
+    trimmed.chars().take(300).collect()
+}
+
 pub fn extract_text(content: &serde_json::Value) -> String {
     match content {
         serde_json::Value::String(text) => text.clone(),
