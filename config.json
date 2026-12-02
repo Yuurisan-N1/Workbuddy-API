@@ -1,0 +1,13 @@
+{
+  "settings": {
+    "sleep_seconds": 3600
+  },
+  "bridge": {
+    "port": 8080,
+    "rotation": "sticky",
+    "delete_session": true,
+    "session_reuse": false,
+    "round_robin_proxy": false
+  },
+  "admin_key": "1111111"
+}
