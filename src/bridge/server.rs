@@ -156,16 +156,27 @@ async fn model_list(state: &BridgeState) -> Vec<models::Model> {
     }
     drop(cache);
 
+    let account = &state.accounts[0];
+    let mut headers: Vec<(String, String)> = vec![
+        ("x-user-id".to_string(), account.uid.clone()),
+        ("x-request-id".to_string(), uuid_v4()),
+    ];
+    if !account.cookie.is_empty() {
+        headers.push(("cookie".to_string(), account.cookie.clone()));
+    }
+    if !account.access_token.is_empty() {
+        headers.push(("authorization".to_string(), format!("Bearer {}", account.access_token)));
+    }
+    let header_refs: Vec<(&str, String)> = headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.clone()))
+        .collect();
     let response = state
         .transport
         .request(
             "GET",
             "https://www.workbuddy.ai/console/enterprises/personal/models",
-            &[
-                ("cookie", state.accounts[0].cookie.clone()),
-                ("x-user-id", state.accounts[0].uid.clone()),
-                ("x-request-id", uuid_v4()),
-            ],
+            &header_refs,
             None,
             60,
         )
@@ -173,6 +184,11 @@ async fn model_list(state: &BridgeState) -> Vec<models::Model> {
     let parsed = match response {
         Ok(response) if response.status == 200 => models::parse_models(&response.body),
         _ => Vec::new(),
+    };
+    let parsed = if parsed.is_empty() {
+        fallback_models()
+    } else {
+        parsed
     };
     if parsed.is_empty() {
         return Vec::new();
@@ -200,6 +216,35 @@ async fn list_models(State(state): State<BridgeState>) -> Response {
         })
         .collect();
     Json(json!({"object": "list", "data": data})).into_response()
+}
+
+fn fallback_models() -> Vec<models::Model> {
+    vec![
+        models::Model {
+            id: String::from("deepseek-v4.1-flash"),
+            name: String::from("DeepSeek V4.1 Flash"),
+            credits: String::new(),
+            supports_tool_call: true,
+            supports_images: false,
+            max_input_tokens: 128000,
+        },
+        models::Model {
+            id: String::from("deepseek-v4.1-flash-sg"),
+            name: String::from("DeepSeek V4.1 Flash SG"),
+            credits: String::new(),
+            supports_tool_call: true,
+            supports_images: false,
+            max_input_tokens: 128000,
+        },
+        models::Model {
+            id: String::from("hy4flash-free"),
+            name: String::from("Hy4 Flash"),
+            credits: String::new(),
+            supports_tool_call: false,
+            supports_images: false,
+            max_input_tokens: 64000,
+        },
+    ]
 }
 
 async fn auth_key(headers: &HeaderMap) -> Option<String> {
@@ -351,12 +396,16 @@ async fn chat_completions(
 
     let has_tools = request.tools.as_ref().map(|tools| tools.as_array().map(|list| !list.is_empty()).unwrap_or(false)).unwrap_or(false);
     if has_tools {
-        ly(&format!("The turn uses the chat api for account {}", usable[0].masked()));
-        return if request.stream {
-            run_api_stream(state, usable, request.clone()).await
-        } else {
-            run_api_plain(state, usable, request.clone()).await
-        };
+        let token_ready = usable.iter().any(|account| !account.access_token.is_empty());
+        if token_ready {
+            ly(&format!("The turn uses the chat api for account {}", usable[0].masked()));
+            return if request.stream {
+                run_api_stream(state, usable, request.clone()).await
+            } else {
+                run_api_plain(state, usable, request.clone()).await
+            };
+        }
+        ly("The chat api path was skipped because the account holds no token");
     }
 
     let mut prompt = openai::build_prompt(&request.messages);
@@ -461,10 +510,38 @@ async fn run_api_turn(
         Some(_) => body,
         None => body,
     };
-    let (status, mut events) = chat::connect(&turn_transport, &access_token, &account.cookie, &body.to_string()).await?;
+    let (status, mut events) = chat::connect(&turn_transport, &access_token, &account.uid, &body.to_string()).await?;
     if let Some(err) = chat::status_error(status) {
+        let mut note = String::new();
+        let mut code = String::new();
+        for _ in 0..40 {
+            match tokio::time::timeout(Duration::from_millis(800), events.recv()).await {
+                Ok(Some(line)) => note.push_str(&line),
+                _ => break,
+            }
+            if note.len() > 4000 {
+                break;
+            }
+        }
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(note.trim()) {
+            code = crate::wb::auth::find_string(&value, "code").unwrap_or_default();
+            note = crate::wb::auth::find_string(&value, "message").unwrap_or(note);
+        }
+        let cleaned = openai::clean_note(&note);
+        lr(&format!(
+            "The chat api refused the turn with status {} on account {}",
+            status,
+            account.masked()
+        ));
+        if !code.is_empty() {
+            lr(&format!("The chat api gave the code {}", code));
+        }
+        if !cleaned.is_empty() {
+            lr(&format!("The chat api gave the note {}", cleaned));
+        }
         return Err(err);
     }
+    ly(&format!("The chat api accepted the turn on account {}", account.masked()));
 
     let mut text_out = String::new();
     let mut finish = String::new();
@@ -607,6 +684,7 @@ async fn run_api_stream(
             }
         }
         if let Some(err) = last_err {
+            lr(&format!("The chat api turn failed with reason {}", err));
             let _ = tx.unbounded_send(Ok(Event::default().event("error").data(json!({"error": {"message": err.to_string()}}).to_string())));
             let _ = tx.unbounded_send(Ok(Event::default().event("done").data("[DONE]")));
         }
@@ -822,6 +900,7 @@ async fn run_stream(
             }
         }
         if let Some(err) = last_err {
+            lr(&format!("The chat api turn failed with reason {}", err));
             let _ = tx.unbounded_send(Ok(Event::default().event("error").data(json!({"error": {"message": err.to_string()}}).to_string())));
             let _ = tx.unbounded_send(Ok(Event::default().event("done").data("[DONE]")));
         }
